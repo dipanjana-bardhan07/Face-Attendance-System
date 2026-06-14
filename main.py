@@ -1,54 +1,65 @@
 import cv2
 import os
 import pandas as pd
-import numpy as  np
 from datetime import datetime
 
+from src.liveness import check_blink
 
-# Load face detector
+
+# Face detector
+
 face_detector = cv2.CascadeClassifier(
-    cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+    cv2.data.haarcascades +
+    "haarcascade_frontalface_default.xml"
 )
 
 
-# Load known faces
-faces_folder = "faces"
+# Load trained model
 
-known_faces = []
-names = []
-
-for file in os.listdir(faces_folder):
-    if file.endswith(".jpg"):
-        img = cv2.imread(os.path.join(faces_folder, file), 0)
-        known_faces.append(img)
-        names.append(file.split("_")[0])
-
-
-# Create recognizer
 recognizer = cv2.face.LBPHFaceRecognizer_create()
 
+recognizer.read(
+    "models/face_model.yml"
+)
 
-# Prepare training data
-face_ids = []
 
-# Prepare training data
-face_ids = np.array(range(len(known_faces)))
+names = {
+    0: "dipanjana"
+}
 
-recognizer.train(known_faces, face_ids)
 
-# Attendance file
-if not os.path.exists("attendance.csv"):
-    df = pd.DataFrame(columns=["Name", "Date", "Time"])
-    df.to_csv("attendance.csv", index=False)
+
+# Attendance
+
+attendance_file = "database/attendance.csv"
+
+
+if not os.path.exists(attendance_file):
+
+    df = pd.DataFrame(
+        columns=[
+            "Name",
+            "Date",
+            "Time"
+        ]
+    )
+
+    df.to_csv(
+        attendance_file,
+        index=False
+    )
+
 
 
 def mark_attendance(name):
 
-    df = pd.read_csv("attendance.csv")
+    df = pd.read_csv(attendance_file)
+
 
     if name not in df["Name"].values:
 
         now = datetime.now()
+
 
         new_entry = {
             "Name": name,
@@ -56,19 +67,44 @@ def mark_attendance(name):
             "Time": now.strftime("%H:%M:%S")
         }
 
+
         df.loc[len(df)] = new_entry
-        df.to_csv("attendance.csv", index=False)
+
+
+        df.to_csv(
+            attendance_file,
+            index=False
+        )
+
+
+        print("Attendance marked:", name)
+
 
 
 
 camera = cv2.VideoCapture(0)
 
 
+blink_verified = False
+
+
+
 while True:
+
 
     ret, frame = camera.read()
 
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+
+    if not ret:
+        break
+
+
+
+    gray = cv2.cvtColor(
+        frame,
+        cv2.COLOR_BGR2GRAY
+    )
+
 
 
     faces = face_detector.detectMultiScale(
@@ -78,7 +114,38 @@ while True:
     )
 
 
+
     for (x,y,w,h) in faces:
+
+
+        if not blink_verified:
+
+
+            if check_blink(frame):
+
+                blink_verified = True
+
+                print("Blink verified")
+
+            else:
+
+                text = "Blink once"
+
+
+                cv2.putText(
+                    frame,
+                    text,
+                    (50,50),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    1,
+                    (0,255,0),
+                    2
+                )
+
+                continue
+
+
+
 
         face = gray[y:y+h, x:x+w]
 
@@ -86,17 +153,23 @@ while True:
         id, confidence = recognizer.predict(face)
 
 
-        if confidence < 70:
+
+        if confidence < 70 and id in names:
+
 
             name = names[id]
 
+
             mark_attendance(name)
 
+
             text = name
+
 
         else:
 
             text = "Unknown"
+
 
 
         cv2.rectangle(
@@ -106,6 +179,7 @@ while True:
             (255,0,0),
             2
         )
+
 
         cv2.putText(
             frame,
@@ -118,13 +192,22 @@ while True:
         )
 
 
-    cv2.imshow("Attendance System", frame)
+
+
+    cv2.imshow(
+        "Face Attendance System",
+        frame
+    )
+
 
 
     if cv2.waitKey(1) & 0xFF == ord("q"):
+
         break
 
 
 
+
 camera.release()
+
 cv2.destroyAllWindows()
